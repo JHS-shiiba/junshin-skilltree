@@ -1,0 +1,175 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>情報探究スキルツリー（最終・縦型/広間隔/ズーム/凡例）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    html, body { height: 100%; }
+    .node-bubble { box-shadow: 0 6px 18px rgba(0,0,0,0.12); border-radius: 9999px; padding: 8px 14px; font-weight: 600; font-size: 14px; border:2px solid #000; background: #fff; white-space: nowrap; }
+    .ringed { box-shadow: 0 0 0 2px rgba(0,0,0,0.35); }
+  </style>
+</head>
+<body class="bg-slate-50">
+  <div id="app" class="container mx-auto p-4"></div>
+
+  <!-- React via CDN -->
+  <script crossorigin src="https://unpkg.com/react@18.2.0/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.development.js"></script>
+
+  <script type="text/javascript">
+  const { useState, useMemo } = React;
+
+  const CATS = [
+    { key:"inquiry",  name:"企画・探究",       color:"#f59e0b", icon:"💡" },
+    { key:"data",     name:"データ・AI",       color:"#38bdf8", icon:"📊" },
+    { key:"tech",     name:"技術・開発",       color:"#84cc16", icon:"💻" },
+    { key:"project",  name:"表現・協働・運用", color:"#a78bfa", icon:"🤝" },
+  ];
+  function s(name, level, desc, cat){ return {name, level, desc, cat}; }
+  const SKILLS = [
+    s("問いの立て方",1,"目的と制約に沿ってWHY/WHAT/HOWを切り分ける。","inquiry"),
+    s("課題発見力",1,"現状/理想のギャップから価値のある課題を特定。","inquiry"),
+    s("仮説構築力",2,"仮説→検証→学習のループ設計と指標定義。","inquiry"),
+    s("ロジカルシンキング",2,"MECE・因果・演繹/帰納で筋道を設計。","inquiry"),
+    s("批判的思考",3,"前提点検・反証可能性・バイアス管理。","inquiry"),
+    s("情報収集力",1,"検索演算子/一次情報/出典評価。","data"),
+    s("データ整形",1,"表形式の整形・欠損処理・型の扱い。","data"),
+    s("可視化設計",2,"適切なグラフ選択と注記・誤読対策。","data"),
+    s("統計基礎",2,"代表値・分散・相関・単回帰。","data"),
+    s("根拠に基づく判断",3,"相関/因果を峻別し意思決定へ接続。","data"),
+    s("AI活用",2,"プロンプト設計/評価/安全な運用。","data"),
+    s("表計算",1,"関数/フィルタ/ピボット/共同編集。","tech"),
+    s("プレゼンツール",1,"構成/視覚階層/配列・配色。","tech"),
+    s("プログラミング",2,"Python基礎/制御構文/データ処理。","tech"),
+    s("データベース",3,"正規化/SQL基礎/集計・検索。","tech"),
+    s("ネットワーク理解",3,"通信/セキュリティ/クラウド概念。","tech"),
+    s("企画書作成",1,"価値提案/ターゲット/要件整理。","project"),
+    s("情報設計",2,"UI/UX・情報構造・ナビ設計。","project"),
+    s("プロジェクト管理",2,"WBS/カンバン/リスク/進行。","project"),
+    s("タイムマネジメント",1,"優先順位/見積り/締切運用。","project"),
+    s("プレゼンテーション",2,"話法/スライド/相手別訴求。","project"),
+    s("議論・合意形成",3,"主張/根拠/反論の往復で合意。","project"),
+    s("フィードバック",2,"SBI/観点分離/次の行動。","project"),
+    s("チームビルディング",3,"心理的安全性/役割補完。","project"),
+    s("リテラシー/倫理",2,"出典・著作権・個人情報・AI倫理。","project"),
+  ];
+
+  function NodeBubble({s, selected}){
+    const cat = CATS.find(c=>c.key===s.cat);
+    return React.createElement('div',{
+      className:`node-bubble ${selected?"ringed":""}`,
+      style:{ borderColor:cat.color, backgroundColor:cat.color+"1A", color:"#111"}
+    }, [s.name, " ", React.createElement('span',{className:"ml-1 text-[11px] bg-white/70 px-1 rounded"}, `Lv.${s.level}`)]);
+  }
+
+  function layoutVertical(skills, width=1800, height=1200){
+    const margin = { left: 150, right: 150, top: 150, bottom: 220 };
+    const W = width - margin.left - margin.right;
+    const H = height - margin.top - margin.bottom;
+    const laneCount = CATS.length;
+    const laneWidth = W / laneCount;
+    const laneCenters = Array.from({length: laneCount}, (_,i)=> margin.left + i*laneWidth + laneWidth/2);
+    const levelRows = { 1: H*0.2, 2: H*0.55, 3: H*0.9 };
+    const byCat = { inquiry:[], data:[], tech:[], project:[] };
+    skills.forEach(sk => byCat[sk.cat].push(sk));
+    const nodes = []; const links = [];
+
+    CATS.forEach((cat, laneIdx) => {
+      const centerX = laneCenters[laneIdx];
+      [1,2,3].forEach((lv) => {
+        const group = byCat[cat.key].filter(s => s.level===lv);
+        if(group.length===0) return;
+        const spread = group.length>1 ? (laneWidth*0.9)/(group.length-1) : 0;
+        group.forEach((g,i) => {
+          const x = group.length===1 ? centerX : (centerX - (laneWidth*0.9)/2 + spread*i);
+          const jitter = (i%2===0?1:-1)*(80+(i*35)); // 強めの上下ばらけ
+          const y = margin.bottom + levelRows[lv] + jitter;
+          nodes.push({ id: g.name, x, y, s: g });
+        });
+      });
+    });
+
+    CATS.forEach(cat => {
+      const laneNodes = nodes.filter(n => n.s.cat===cat.key);
+      const lv1 = laneNodes.filter(n=>n.s.level===1);
+      const lv2 = laneNodes.filter(n=>n.s.level===2);
+      const lv3 = laneNodes.filter(n=>n.s.level===3);
+      const pair = (a,b)=>{
+        const m = Math.max(a.length,b.length);
+        for(let i=0;i<m;i++){
+          const A = a[i % a.length];
+          const B = b[i % b.length];
+          if (A && B) links.push([A.id,B.id]);
+        }
+      };
+      if(lv1.length && lv2.length) pair(lv1, lv2);
+      if(lv2.length && lv3.length) pair(lv2, lv3);
+    });
+
+    return { nodes, links, margin, width, height, laneCenters };
+  }
+
+  function App(){
+    const [selected, setSelected] = useState(null);
+    const [zoom, setZoom] = useState(1);
+
+    const {nodes, links, margin, width, height, laneCenters} = layoutVertical(SKILLS, 1800*zoom, 1200*zoom);
+    const W=width, H=height;
+
+    const laneLabelsY = H - 30; // 下部にカテゴリ名
+
+    return React.createElement('div',{className:"grid grid-cols-12 gap-6"},[
+      React.createElement('div',{className:"col-span-3 space-y-3"},[
+        React.createElement('div',{className:"bg-white rounded-2xl p-4 sticky top-4 shadow space-y-2"},[
+          React.createElement('h2',{className:"text-lg font-bold"},"情報探究スキルツリー（最終）"),
+          React.createElement('div',{className:"flex gap-2"},[
+            React.createElement('button',{className:"px-2 py-1 text-sm bg-slate-100 rounded border", onClick:()=>setZoom(z=>Math.min(2, z+0.1))},"＋ズーム"),
+            React.createElement('button',{className:"px-2 py-1 text-sm bg-slate-100 rounded border", onClick:()=>setZoom(z=>Math.max(0.4, z-0.1))},"－ズーム"),
+            React.createElement('button',{className:"px-2 py-1 text-sm bg-white rounded border", onClick:()=>setZoom(1)},"リセット"),
+          ]),
+          React.createElement('div',{className:"space-y-1"}, CATS.map(c=>
+            React.createElement('div',{key:c.key, className:"flex items-center gap-2 text-sm"},[
+              React.createElement('span',{className:"inline-block w-3 h-3 rounded", style:{backgroundColor:c.color}}),
+              `${c.icon} ${c.name}`
+            ])
+          ))
+        ])
+      ]),
+      React.createElement('div',{className:"col-span-9"},[
+        React.createElement('div',{className:"bg-white rounded-2xl overflow-hidden shadow"},[
+          React.createElement('div',{className:"w-full", style:{aspectRatio:"16/10"}},[
+            React.createElement('svg',{viewBox:`0 0 ${W} ${H}`, className:"w-full h-full bg-white"},[
+              // 接続線
+              ...links.map(([a,b], idx) => {
+                const A = nodes.find(n=>n.id===a), B = nodes.find(n=>n.id===b);
+                const color = CATS.find(c=>c.key===A.s.cat).color;
+                return React.createElement('path',{key:idx, d:`M ${A.x},${H-A.y} C ${A.x},${H-A.y-100} ${B.x},${H-B.y+100} ${B.x},${H-B.y}`, stroke: color, 'stroke-opacity':0.30, 'stroke-width':2, fill:'none'});
+              }),
+              // ノード
+              ...nodes.map(({id,x,y,s}) =>
+                React.createElement('foreignObject',{key:id, x:x-140, y:(H-y)-32, width:280, height:64, onClick:()=>setSelected(s)},[
+                  React.createElement('div',{className:"flex items-center justify-center"},[
+                    React.createElement(NodeBubble,{s, selected: selected?.name===s.name})
+                  ])
+                ])
+              ),
+              // カテゴリ名（下部中央揃え）
+              ...laneCenters.map((x,i)=>
+                React.createElement('text',{key:i, x, y: laneLabelsY, textAnchor:"middle", fontSize:13, fill:"#222"}, `${CATS[i].icon} ${CATS[i].name}`)
+              ),
+              // ルート見出し
+              React.createElement('text',{x:W/2, y:H-8, textAnchor:"middle", fontSize:14, fill:"#111"},"🎮 情報探究")
+            ])
+          ])
+        ])
+      ])
+    ]);
+  }
+
+  ReactDOM.createRoot(document.getElementById('app')).render(React.createElement(App));
+  </script>
+</body>
+</html>
